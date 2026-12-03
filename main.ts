@@ -2,9 +2,21 @@
 //
 // Idea: the cbBTC/USDC Orca pool is thin and mean-reverts on the minute
 // scale, so a short sharp dip tends to snap back. This bot buys a dip
-// measured over just 10 minutes — shorter than the usual 15 — at -20 bps
+// measured over just 10 minutes — shorter than the usual 15 — at -22 bps
 // or worse, in $100 tickets (the minimum size, which also minimises price
 // impact), at most 10 tickets open ($1,000 fully deployed).
+//
+// Round-3 lesson (v3): rounds 1-2 lost -$16.55 on the new dev window with
+// the dip at -20 bps, and the round-2 trend guard never bound — the loss
+// was chop/grind, not a sharp downtrend. Sweeping the dip threshold on the
+// two old kits showed a sweet spot at -22 bps: -20 gives +$18.22/+$5.75,
+// -22 gives +$21.91/+$5.32, -25 gives +$17.51/+$0.32, -30 gives
+// +$13.35/-$0.11, -40 gives +$13.79/+$9.15 but only 100/48 trades (too few
+// to rank). The shallowest dips (-20 to -22 bps) are chop noise that does
+// not bounce; skipping them lifts the win rate (80% -> 83% on kit A) while
+// keeping 179/266 trades. Tighter stops, shorter holds and quick-scalp
+// takes were all tried and all scored worse: the dip edge needs the full
+// +70/-100/60-bar exits to realise. So v3 changes ONE knob: -20 -> -22.
 //
 // Round-1 lesson (v2): this exact scalp made +$18.22 on the previous
 // edition's dev window but -$16.55 on the new edition's window. The
@@ -36,7 +48,7 @@ const ASSET = 'CBBTC';
 
 // --- strategy knobs (basis points, bars, quote units) ---
 const LOOKBACK_BARS = 10; // dip measured over this many closes
-const DIP_TRIGGER_BPS = 20; // buy when the 10-minute log return <= -20 bps
+const DIP_TRIGGER_BPS = 22; // buy when the 10-minute log return <= -22 bps
 const TREND_BARS = 60; // regime guard looks back this many closes
 const TREND_MIN_BPS = -100; // skip the buy when the 60-min return < -100 bps
 const TICKET_QUOTE = 100_000_000n; // $100 per ticket
@@ -254,7 +266,7 @@ async function run(): Promise<void> {
         }
       }
 
-      // Entry: a 10-minute dip of at least 20 bps, but only when the
+      // Entry: a 10-minute dip of at least 22 bps, but only when the
       // 60-minute trend is not strongly down (regime guard: in a
       // downtrend the dip is a falling knife, not a snap-back).
       const spendable = cashOnHand - buysOutstanding;
