@@ -6,6 +6,17 @@
 // or worse, in $100 tickets (the minimum size, which also minimises price
 // impact), at most 10 tickets open ($1,000 fully deployed).
 //
+// Round-1 lesson (v2): this exact scalp made +$18.22 on the previous
+// edition's dev window but -$16.55 on the new edition's window. The
+// failure mode is buying dips inside a sustained downtrend, where the
+// dip is not a snap-back but the first leg down. So v2 adds ONE regime
+// guard and nothing else: no dip-buy while the 60-minute trend is
+// strongly down (60-min log return below -100 bps). In chop or an
+// uptrend the guard never binds and the bot trades exactly like v1;
+// in a downtrend it stays flat instead of catching falling knives.
+// Long only, deterministic: no clock, no environment, no randomness, no
+// network. One buy at most per bar, exits checked before entries each bar.
+//
 // Each ticket runs its own exit clock: +70 bps take, -100 bps stop, 120 bps
 // trailing give-back from its best close, or 60 bars held — whichever
 // comes first. The take/stop asymmetry (winners run to +70, losers cut at
@@ -26,6 +37,8 @@ const ASSET = 'CBBTC';
 // --- strategy knobs (basis points, bars, quote units) ---
 const LOOKBACK_BARS = 10; // dip measured over this many closes
 const DIP_TRIGGER_BPS = 20; // buy when the 10-minute log return <= -20 bps
+const TREND_BARS = 60; // regime guard looks back this many closes
+const TREND_MIN_BPS = -100; // skip the buy when the 60-min return < -100 bps
 const TICKET_QUOTE = 100_000_000n; // $100 per ticket
 const MAX_TICKETS = 10; // at most 10 tickets open = $1,000 deployed
 const WIN_BPS = 70; // sell a ticket at +70 bps from its fill
@@ -241,14 +254,19 @@ async function run(): Promise<void> {
         }
       }
 
-      // Entry: a 10-minute dip of at least 20 bps. One ticket per bar, while a
-      // slot is free and the cash is there.
+      // Entry: a 10-minute dip of at least 20 bps, but only when the
+      // 60-minute trend is not strongly down (regime guard: in a
+      // downtrend the dip is a falling knife, not a snap-back).
       const spendable = cashOnHand - buysOutstanding;
       const n = pxHistory.length;
+      const trendOk =
+        n <= TREND_BARS ||
+        logMoveBps(px, pxHistory[n - 1 - TREND_BARS]) >= TREND_MIN_BPS;
       if (
         book.size < MAX_TICKETS &&
         spendable >= TICKET_QUOTE &&
-        n > LOOKBACK_BARS
+        n > LOOKBACK_BARS &&
+        trendOk
       ) {
         const dip = logMoveBps(px, pxHistory[n - 1 - LOOKBACK_BARS]);
         if (dip <= -DIP_TRIGGER_BPS) {
